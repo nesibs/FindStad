@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import {
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   Search,
   Sparkles,
   Trophy,
+  Swords,
 } from "lucide-react";
 import { db } from "../firebase/config";
 
@@ -28,6 +29,8 @@ const categoryNames = {
 
 export default function StadiumsPage() {
   const { type } = useParams();
+  const [searchParams] = useSearchParams();
+  const matchId = searchParams.get("matchId");
 
   const [stadiums, setStadiums] = useState([]);
   const [activeType, setActiveType] = useState(type || "all");
@@ -37,24 +40,28 @@ export default function StadiumsPage() {
   const getStadiums = async () => {
     setLoading(true);
 
-    let q;
+    try {
+      let q;
 
-    if (type) {
-      q = query(collection(db, "stadiums"), where("type", "==", type));
-    } else {
-      q = query(collection(db, "stadiums"));
+      if (type) {
+        q = query(collection(db, "stadiums"), where("type", "==", type));
+      } else {
+        q = query(collection(db, "stadiums"));
+      }
+
+      const snapshot = await getDocs(q);
+
+      setStadiums(
+        snapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        }))
+      );
+    } catch (error) {
+      console.error("Stadionlar yüklənmədi:", error);
+    } finally {
+      setLoading(false);
     }
-
-    const snapshot = await getDocs(q);
-
-    setStadiums(
-      snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }))
-    );
-
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -67,28 +74,43 @@ export default function StadiumsPage() {
       const matchesType =
         activeType === "all" ? true : stadium.type === activeType;
 
+      const searchText = search.toLowerCase();
+
       const matchesSearch =
-        stadium.name?.toLowerCase().includes(search.toLowerCase()) ||
-        stadium.city?.toLowerCase().includes(search.toLowerCase()) ||
-        stadium.address?.toLowerCase().includes(search.toLowerCase());
+        stadium.name?.toLowerCase().includes(searchText) ||
+        stadium.city?.toLowerCase().includes(searchText) ||
+        stadium.address?.toLowerCase().includes(searchText);
 
       return matchesType && matchesSearch;
     });
   }, [stadiums, activeType, search]);
 
+  const getStadiumLink = (stadiumId) => {
+    return matchId
+      ? `/stadium/${stadiumId}?matchId=${matchId}`
+      : `/stadium/${stadiumId}`;
+  };
+
   return (
     <main className="min-h-screen overflow-hidden bg-black text-white">
       <section className="relative px-6 pb-16 pt-28">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(163,230,53,0.18),transparent_35%),radial-gradient(circle_at_top_right,rgba(255,255,255,0.08),transparent_30%)]"></div>
-        <div className="absolute left-1/2 top-0 h-[500px] w-[500px] -translate-x-1/2 rounded-full bg-lime-400/10 blur-[130px]"></div>
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(163,230,53,0.18),transparent_35%),radial-gradient(circle_at_top_right,rgba(255,255,255,0.08),transparent_30%)]" />
+        <div className="absolute left-1/2 top-0 h-[500px] w-[500px] -translate-x-1/2 rounded-full bg-lime-400/10 blur-[130px]" />
 
         <div className="relative z-10 mx-auto max-w-7xl">
           <Link
-            to="/"
+            to={matchId ? "/teams" : "/"}
             className="mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-2 text-sm text-white/70 backdrop-blur-xl transition hover:border-lime-400 hover:text-lime-400"
           >
-            ← Ana səhifə
+            ← {matchId ? "Komandalara qayıt" : "Ana səhifə"}
           </Link>
+
+          {matchId && (
+            <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-lime-400/25 bg-lime-400/10 px-5 py-3 text-sm font-bold text-lime-400">
+              <Swords size={17} />
+              Oyun üçün stadion seçirsən
+            </div>
+          )}
 
           <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
             <div>
@@ -123,12 +145,12 @@ export default function StadiumsPage() {
               </div>
 
               <div className="mt-6 h-2 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full w-2/3 rounded-full bg-lime-400"></div>
+                <div className="h-full w-2/3 rounded-full bg-lime-400" />
               </div>
 
               <p className="mt-4 text-sm text-white/50">
-                Aktiv stadionlar Firebase-dən real-time olmasa da, səhifə
-                açıldıqda avtomatik çəkilir.
+                Aktiv stadionlar Firebase-dən səhifə açıldıqda avtomatik
+                çəkilir.
               </p>
             </div>
           </div>
@@ -177,7 +199,7 @@ export default function StadiumsPage() {
                 <div
                   key={item}
                   className="h-[430px] animate-pulse rounded-3xl bg-white/10"
-                ></div>
+                />
               ))}
             </div>
           ) : filteredStadiums.length > 0 ? (
@@ -199,7 +221,7 @@ export default function StadiumsPage() {
                       className="h-full w-full object-cover transition duration-700 group-hover:scale-110"
                     />
 
-                    <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/10 to-black"></div>
+                    <div className="absolute inset-0 bg-gradient-to-b from-black/10 via-black/10 to-black" />
 
                     <div className="absolute left-5 top-5 rounded-full bg-lime-400 px-4 py-2 text-xs font-black uppercase tracking-wider text-black">
                       {categoryNames[stadium.type] || stadium.type}
@@ -240,16 +262,16 @@ export default function StadiumsPage() {
                       </div>
 
                       <Link
-                        to={`/stadium/${stadium.id}`}
-                        className="flex h-13 items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-black transition hover:bg-lime-400"
+                        to={getStadiumLink(stadium.id)}
+                        className="flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-black transition hover:bg-lime-400"
                       >
-                        Bax
+                        {matchId ? "Seç" : "Bax"}
                         <ArrowUpRight size={18} />
                       </Link>
                     </div>
                   </div>
 
-                  <div className="absolute bottom-0 left-0 h-[4px] w-0 bg-lime-400 transition-all duration-500 group-hover:w-full"></div>
+                  <div className="absolute bottom-0 left-0 h-[4px] w-0 bg-lime-400 transition-all duration-500 group-hover:w-full" />
                 </article>
               ))}
             </div>

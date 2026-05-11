@@ -13,6 +13,7 @@ import StadiumDetail from "./pages/StadiumDetail";
 import Profile from "./pages/Profile";
 import RequireAuth from "./components/RequireAuth";
 import Contact from "./pages/Contact";
+import MusicPlayer from "./components/MusicPlayer";
 
 function AppContent() {
   const location = useLocation();
@@ -22,7 +23,8 @@ function AppContent() {
 
   return (
     <>
-      {!hideNavbar && <Navbar />}
+      {!hideNavbar && <Navbar /> }
+      <MusicPlayer />
 
       <Routes>
         <Route path="/" element={<Home />} />
@@ -36,8 +38,7 @@ function AppContent() {
         <Route path="/admin/add-stadium" element={<AddStadium />} />
         <Route path="/admin/stadiums" element={<StadiumList />} />
         <Route path="/stadiums" element={<StadiumsPage />} /> 
-        <Route path="/stadium/:id" element={<StadiumDetail />} />
-
+        <Route path="/stadium/:id" element={<StadiumDetail />} /> 
         <Route
           path="/stadiums/:type"
           element={
@@ -54,7 +55,7 @@ function AppContent() {
 function App() {
   return (
     <BrowserRouter>
-      <AppContent />
+      <AppContent /> 
     </BrowserRouter>
   );
 }

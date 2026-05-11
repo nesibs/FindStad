@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   addDoc,
   collection,
@@ -8,6 +8,7 @@ import {
   getDocs,
   query,
   serverTimestamp,
+  updateDoc,
   where,
 } from "firebase/firestore";
 import {
@@ -50,9 +51,12 @@ function getNext30Days() {
 
 export default function StadiumDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const matchId = searchParams.get("matchId");
 
   const [stadium, setStadium] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [savingBooking, setSavingBooking] = useState(false);
 
   const [step, setStep] = useState(1);
   const [selectedDate, setSelectedDate] = useState("");
@@ -69,14 +73,18 @@ export default function StadiumDetail() {
 
   useEffect(() => {
     const getStadium = async () => {
-      const ref = doc(db, "stadiums", id);
-      const snap = await getDoc(ref);
+      try {
+        const ref = doc(db, "stadiums", id);
+        const snap = await getDoc(ref);
 
-      if (snap.exists()) {
-        setStadium({ id: snap.id, ...snap.data() });
+        if (snap.exists()) {
+          setStadium({ id: snap.id, ...snap.data() });
+        }
+      } catch (error) {
+        console.error("Stadion yüklənmədi:", error);
+      } finally {
+        setLoading(false);
       }
-
-      setLoading(false);
     };
 
     getStadium();
@@ -112,27 +120,53 @@ export default function StadiumDetail() {
   }, [stadium]);
 
   const handleBooking = async () => {
-    if (!selectedDate || !selectedHour || !customerName || !customerPhone) {
+    if (!selectedDate || selectedHour === null || !customerName || !customerPhone) {
       alert("Zəhmət olmasa bütün xanaları doldur.");
       return;
     }
 
-    await addDoc(collection(db, "bookings"), {
-      stadiumId: stadium.id,
-      stadiumName: stadium.name,
-      stadiumType: stadium.type,
-      date: selectedDate,
-      startHour: selectedHour,
-      endHour: selectedHour + 1,
-      totalPrice: stadium.pricePerHour,
-      customerName,
-      customerPhone,
-      paymentType,
-      status: "pending",
-      createdAt: serverTimestamp(),
-    });
+    setSavingBooking(true);
 
-    setSuccess(true);
+    try {
+      const bookingData = {
+        stadiumId: stadium.id,
+        stadiumName: stadium.name,
+        stadiumType: stadium.type,
+        date: selectedDate,
+        startHour: selectedHour,
+        endHour: selectedHour + 1,
+        totalPrice: stadium.pricePerHour,
+        customerName,
+        customerPhone,
+        paymentType,
+        status: "pending",
+        matchId: matchId || null,
+        createdAt: serverTimestamp(),
+      };
+
+      await addDoc(collection(db, "bookings"), bookingData);
+
+      if (matchId) {
+        await updateDoc(doc(db, "matches", matchId), {
+          status: "scheduled",
+          stadiumId: stadium.id,
+          stadiumName: stadium.name,
+          stadiumCity: stadium.city || "",
+          date: selectedDate,
+          startHour: selectedHour,
+          endHour: selectedHour + 1,
+          totalPrice: stadium.pricePerHour,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      setSuccess(true);
+    } catch (error) {
+      console.error("Rezervasiya xətası:", error);
+      alert("Rezervasiya zamanı xəta baş verdi.");
+    } finally {
+      setSavingBooking(false);
+    }
   };
 
   if (loading) {
@@ -152,14 +186,14 @@ export default function StadiumDetail() {
   }
 
   return (
-    <main className="min-h-screen bg-black text-white">
-      <section className="relative overflow-hidden px-6 py-10">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(163,230,53,0.18),transparent_35%)]"></div>
-        <div className="absolute right-0 top-0 h-[500px] w-[500px] rounded-full bg-lime-400/10 blur-[140px]"></div>
+    <main className="min-h-screen bg-black pt-24 text-white md:pt-28">
+      <section className="relative overflow-hidden px-4 py-8 sm:px-6 sm:py-10">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(163,230,53,0.18),transparent_35%)]" />
+        <div className="absolute right-0 top-0 h-[500px] w-[500px] rounded-full bg-lime-400/10 blur-[140px]" />
 
         <div className="relative z-10 mx-auto max-w-7xl">
           <Link
-            to="/stadiums"
+            to={matchId ? `/stadiums?matchId=${matchId}` : "/stadiums"}
             className="mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm text-white/70 backdrop-blur-xl transition hover:border-lime-400 hover:text-lime-400"
           >
             <ArrowLeft size={18} />
@@ -168,21 +202,21 @@ export default function StadiumDetail() {
 
           <div className="grid gap-8 lg:grid-cols-[1fr_520px]">
             <div className="overflow-hidden rounded-[32px] border border-white/10 bg-white/[0.04] shadow-2xl backdrop-blur-2xl">
-              <div className="relative h-[430px] overflow-hidden">
+              <div className="relative h-[330px] overflow-hidden sm:h-[430px]">
                 <img
                   src={stadium.imageUrl}
                   alt={stadium.name}
                   className="h-full w-full object-cover"
                 />
 
-                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent"></div>
+                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent" />
 
-                <div className="absolute bottom-8 left-8 right-8">
+                <div className="absolute bottom-8 left-6 right-6 sm:left-8 sm:right-8">
                   <span className="mb-4 inline-flex rounded-full bg-lime-400 px-4 py-2 text-xs font-black uppercase tracking-wider text-black">
                     {sportNames[stadium.type] || stadium.type}
                   </span>
 
-                  <h1 className="text-5xl font-black tracking-[-0.06em]">
+                  <h1 className="text-4xl font-black tracking-[-0.06em] sm:text-5xl">
                     {stadium.name}
                   </h1>
 
@@ -200,28 +234,11 @@ export default function StadiumDetail() {
                 </div>
               </div>
 
-              <div className="p-8">
+              <div className="p-6 sm:p-8">
                 <div className="grid gap-5 md:grid-cols-3">
-                  <div className="rounded-3xl border border-white/10 bg-black/40 p-5">
-                    <p className="text-sm text-white/40">Saatlıq qiymət</p>
-                    <h3 className="mt-2 text-3xl font-black text-lime-400">
-                      {stadium.pricePerHour} AZN
-                    </h3>
-                  </div>
-
-                  <div className="rounded-3xl border border-white/10 bg-black/40 p-5">
-                    <p className="text-sm text-white/40">İdman növü</p>
-                    <h3 className="mt-2 text-2xl font-black">
-                      {sportNames[stadium.type]}
-                    </h3>
-                  </div>
-
-                  <div className="rounded-3xl border border-white/10 bg-black/40 p-5">
-                    <p className="text-sm text-white/40">Status</p>
-                    <h3 className="mt-2 text-2xl font-black text-lime-400">
-                      Aktiv
-                    </h3>
-                  </div>
+                  <InfoBox label="Saatlıq qiymət" value={`${stadium.pricePerHour} AZN`} />
+                  <InfoBox label="İdman növü" value={sportNames[stadium.type]} />
+                  <InfoBox label="Status" value="Aktiv" green />
                 </div>
 
                 <div className="mt-8">
@@ -245,22 +262,23 @@ export default function StadiumDetail() {
                   </h2>
 
                   <p className="mt-4 max-w-sm text-white/50">
-                    Sizin rezervasiya müraciətiniz qeydə alındı. Admin təsdiq
-                    etdikdən sonra sizinlə əlaqə saxlanılacaq.
+                    {matchId
+                      ? "Oyun planlaşdırıldı və Teams səhifəsində gələcək oyunlar bölməsinə əlavə edildi."
+                      : "Sizin rezervasiya müraciətiniz qeydə alındı."}
                   </p>
 
                   <Link
-                    to="/stadiums"
+                    to={matchId ? "/teams" : "/stadiums"}
                     className="mt-8 rounded-2xl bg-lime-400 px-6 py-4 font-black text-black"
                   >
-                    Digər meydançalara bax
+                    {matchId ? "Gələcək oyunlara bax" : "Digər meydançalara bax"}
                   </Link>
                 </div>
               ) : (
                 <>
                   <div className="mb-8">
                     <p className="text-sm font-bold uppercase tracking-[0.3em] text-lime-400">
-                      3 mərhələli rezervasiya
+                      {matchId ? "Oyun üçün rezervasiya" : "3 mərhələli rezervasiya"}
                     </p>
                     <h2 className="mt-3 text-4xl font-black tracking-[-0.05em]">
                       Vaxtını seç
@@ -268,33 +286,20 @@ export default function StadiumDetail() {
                   </div>
 
                   <div className="mb-8 flex gap-3">
-                    <div
-                      className={`h-2 flex-1 rounded-full ${
-                        step >= 1 ? "bg-lime-400" : "bg-white/10"
-                      }`}
-                    ></div>
-                    <div
-                      className={`h-2 flex-1 rounded-full ${
-                        step >= 2 ? "bg-lime-400" : "bg-white/10"
-                      }`}
-                    ></div>
-                    <div
-                      className={`h-2 flex-1 rounded-full ${
-                        step >= 3 ? "bg-lime-400" : "bg-white/10"
-                      }`}
-                    ></div>
+                    {[1, 2, 3].map((item) => (
+                      <div
+                        key={item}
+                        className={`h-2 flex-1 rounded-full ${
+                          step >= item ? "bg-lime-400" : "bg-white/10"
+                        }`}
+                      />
+                    ))}
                   </div>
 
                   <div className="space-y-8">
                     {step === 1 && (
                       <div>
-                        <div className="mb-4 flex items-center gap-2">
-                          <CalendarDays
-                            size={20}
-                            className="text-lime-400"
-                          />
-                          <h3 className="text-xl font-black">1. Gün seç</h3>
-                        </div>
+                        <StepTitle icon={<CalendarDays size={20} />} title="1. Gün seç" />
 
                         <div className="grid grid-cols-3 gap-3">
                           {days.map((day) => (
@@ -313,9 +318,7 @@ export default function StadiumDetail() {
                               <p className="text-xs font-bold uppercase opacity-70">
                                 {day.weekday}
                               </p>
-                              <p className="mt-1 text-2xl font-black">
-                                {day.day}
-                              </p>
+                              <p className="mt-1 text-2xl font-black">{day.day}</p>
                               <p className="text-xs font-bold uppercase opacity-70">
                                 {day.month}
                               </p>
@@ -335,10 +338,7 @@ export default function StadiumDetail() {
 
                     {step === 2 && (
                       <div>
-                        <div className="mb-4 flex items-center gap-2">
-                          <Clock size={20} className="text-lime-400" />
-                          <h3 className="text-xl font-black">2. Saat seç</h3>
-                        </div>
+                        <StepTitle icon={<Clock size={20} />} title="2. Saat seç" />
 
                         <div className="grid grid-cols-3 gap-3">
                           {hours.map((hour) => {
@@ -372,7 +372,7 @@ export default function StadiumDetail() {
                           </button>
 
                           <button
-                            disabled={!selectedHour}
+                            disabled={selectedHour === null}
                             onClick={() => setStep(3)}
                             className="rounded-2xl bg-lime-400 py-5 font-black text-black transition hover:scale-[1.02] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-white/30"
                           >
@@ -384,83 +384,43 @@ export default function StadiumDetail() {
 
                     {step === 3 && (
                       <div>
-                        <div className="mb-4 flex items-center gap-2">
-                          <CreditCard size={20} className="text-lime-400" />
-                          <h3 className="text-xl font-black">
-                            3. Ödəniş və əlaqə
-                          </h3>
-                        </div>
+                        <StepTitle icon={<CreditCard size={20} />} title="3. Ödəniş və əlaqə" />
 
                         <div className="space-y-3">
-                          <div className="relative">
-                            <User
-                              size={18}
-                              className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40"
-                            />
-                            <input
-                              value={customerName}
-                              onChange={(e) =>
-                                setCustomerName(e.target.value)
-                              }
-                              placeholder="Ad və soyad"
-                              className="h-14 w-full rounded-2xl border border-white/10 bg-black/40 pl-12 pr-4 outline-none transition focus:border-lime-400"
-                            />
-                          </div>
+                          <InputWithIcon
+                            icon={<User size={18} />}
+                            value={customerName}
+                            onChange={(e) => setCustomerName(e.target.value)}
+                            placeholder="Ad və soyad"
+                          />
 
-                          <div className="relative">
-                            <Phone
-                              size={18}
-                              className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40"
-                            />
-                            <input
-                              value={customerPhone}
-                              onChange={(e) =>
-                                setCustomerPhone(e.target.value)
-                              }
-                              placeholder="Telefon nömrəsi"
-                              className="h-14 w-full rounded-2xl border border-white/10 bg-black/40 pl-12 pr-4 outline-none transition focus:border-lime-400"
-                            />
-                          </div>
+                          <InputWithIcon
+                            icon={<Phone size={18} />}
+                            value={customerPhone}
+                            onChange={(e) => setCustomerPhone(e.target.value)}
+                            placeholder="Telefon nömrəsi"
+                          />
 
                           <div className="grid grid-cols-2 gap-3">
-                            <button
-                              type="button"
+                            <PaymentButton
+                              active={paymentType === "cash"}
                               onClick={() => setPaymentType("cash")}
-                              className={`rounded-2xl border p-4 font-black transition ${
-                                paymentType === "cash"
-                                  ? "border-lime-400 bg-lime-400 text-black"
-                                  : "border-white/10 bg-black/40 text-white/70"
-                              }`}
-                            >
-                              Nağd
-                            </button>
-
-                            <button
-                              type="button"
+                              text="Nağd"
+                            />
+                            <PaymentButton
+                              active={paymentType === "card"}
                               onClick={() => setPaymentType("card")}
-                              className={`rounded-2xl border p-4 font-black transition ${
-                                paymentType === "card"
-                                  ? "border-lime-400 bg-lime-400 text-black"
-                                  : "border-white/10 bg-black/40 text-white/70"
-                              }`}
-                            >
-                              Kart
-                            </button>
+                              text="Kart"
+                            />
                           </div>
                         </div>
 
                         <div className="mt-6 rounded-3xl border border-white/10 bg-black/50 p-5">
-                          <div className="flex justify-between text-white/50">
-                            <span>Tarix</span>
-                            <span>{selectedDate}</span>
-                          </div>
-
-                          <div className="mt-3 flex justify-between text-white/50">
-                            <span>Saat</span>
-                            <span>
-                              {selectedHour}:00 - {selectedHour + 1}:00
-                            </span>
-                          </div>
+                          <SummaryRow label="Tarix" value={selectedDate} />
+                          <SummaryRow
+                            label="Saat"
+                            value={`${selectedHour}:00 - ${selectedHour + 1}:00`}
+                          />
 
                           <div className="mt-4 flex justify-between border-t border-white/10 pt-4">
                             <span className="font-bold">Cəmi</span>
@@ -480,9 +440,10 @@ export default function StadiumDetail() {
 
                           <button
                             onClick={handleBooking}
-                            className="rounded-2xl bg-lime-400 py-5 font-black text-black transition hover:scale-[1.02] hover:shadow-[0_0_45px_rgba(163,230,53,0.35)]"
+                            disabled={savingBooking}
+                            className="rounded-2xl bg-lime-400 py-5 font-black text-black transition hover:scale-[1.02] hover:shadow-[0_0_45px_rgba(163,230,53,0.35)] disabled:opacity-60"
                           >
-                            Rezervasiya et
+                            {savingBooking ? "Göndərilir..." : "Rezervasiya et"}
                           </button>
                         </div>
                       </div>
@@ -494,8 +455,69 @@ export default function StadiumDetail() {
           </div>
         </div>
       </section>
-      <Footer/>
+
+      <Footer />
     </main>
-    
+  );
+}
+
+function InfoBox({ label, value, green }) {
+  return (
+    <div className="rounded-3xl border border-white/10 bg-black/40 p-5">
+      <p className="text-sm text-white/40">{label}</p>
+      <h3 className={`mt-2 text-2xl font-black ${green ? "text-lime-400" : ""}`}>
+        {value}
+      </h3>
+    </div>
+  );
+}
+
+function StepTitle({ icon, title }) {
+  return (
+    <div className="mb-4 flex items-center gap-2">
+      <span className="text-lime-400">{icon}</span>
+      <h3 className="text-xl font-black">{title}</h3>
+    </div>
+  );
+}
+
+function InputWithIcon({ icon, value, onChange, placeholder }) {
+  return (
+    <div className="relative">
+      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40">
+        {icon}
+      </span>
+      <input
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        className="h-14 w-full rounded-2xl border border-white/10 bg-black/40 pl-12 pr-4 outline-none transition focus:border-lime-400"
+      />
+    </div>
+  );
+}
+
+function PaymentButton({ active, onClick, text }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-2xl border p-4 font-black transition ${
+        active
+          ? "border-lime-400 bg-lime-400 text-black"
+          : "border-white/10 bg-black/40 text-white/70"
+      }`}
+    >
+      {text}
+    </button>
+  );
+}
+
+function SummaryRow({ label, value }) {
+  return (
+    <div className="mt-3 flex justify-between text-white/50 first:mt-0">
+      <span>{label}</span>
+      <span>{value}</span>
+    </div>
   );
 }

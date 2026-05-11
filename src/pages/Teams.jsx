@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
-import { collection, getDocs } from "firebase/firestore";
+import {
+  addDoc,
+  collection,
+  getDocs,
+  query,
+  serverTimestamp,
+  where,
+} from "firebase/firestore";
 import { useAuthState } from "react-firebase-hooks/auth";
+import { useNavigate } from "react-router-dom";
 import { auth, db } from "../firebase/config";
 import CreateTeamModal from "../components/CreateTeamModal";
 import {
@@ -13,17 +21,17 @@ import {
   MessageCircle,
   Plus,
   X,
+  CalendarDays,
+  MapPin,
+  CheckCircle,
 } from "lucide-react";
 import Footer from "../components/Footer";
 
 const normalizeAzPhone = (value = "") => {
   const digits = String(value).replace(/\D/g, "");
-
   if (!digits) return "";
-
   if (digits.startsWith("994")) return digits;
   if (digits.startsWith("0")) return `994${digits.slice(1)}`;
-
   return `994${digits}`;
 };
 
@@ -31,22 +39,60 @@ const getInstagramUsername = (value = "") => {
   return String(value).replace("@", "").trim();
 };
 
-const ChallengeModal = ({ myTeam, opponent, onClose }) => {
+const ChallengeModal = ({ myTeam, opponent, user, onClose, onMatchCreated }) => {
   const [showContact, setShowContact] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const whatsappNumber = normalizeAzPhone(opponent?.contact?.whatsapp);
   const phoneNumber = normalizeAzPhone(opponent?.contact?.phone);
   const instagramUsername = getInstagramUsername(opponent?.contact?.instagram);
 
-  const whatsappLink = whatsappNumber
-    ? `https://wa.me/${whatsappNumber}`
-    : null;
-
+  const whatsappLink = whatsappNumber ? `https://wa.me/${whatsappNumber}` : null;
   const instagramLink = instagramUsername
     ? `https://instagram.com/${instagramUsername}`
     : null;
-
   const phoneLink = phoneNumber ? `tel:+${phoneNumber}` : null;
+
+  const handleAgreementConfirmed = async () => {
+    if (!user || !myTeam || !opponent) return;
+
+    setCreating(true);
+
+    try {
+      const docRef = await addDoc(collection(db, "matches"), {
+        teamIds: [myTeam.id, opponent.id],
+
+        myTeamId: myTeam.id,
+        myTeamName: myTeam.name,
+
+        opponentTeamId: opponent.id,
+        opponentTeamName: opponent.name,
+
+        createdBy: user.uid,
+
+        status: "agreement_confirmed",
+
+        stadiumId: null,
+        stadiumName: "",
+        stadiumCity: "",
+
+        date: "",
+        startHour: null,
+        endHour: null,
+        totalPrice: 0,
+
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      onMatchCreated(docRef.id);
+    } catch (error) {
+      console.error("Match yaradılmadı:", error);
+      alert("Oyun razılığı yaradılarkən xəta baş verdi.");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <div
@@ -96,7 +142,7 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
             <button
               onClick={() => setShowContact(true)}
               disabled={!myTeam}
-              className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 py-4 font-black text-black transition hover:scale-[1.02] hover:shadow-[0_0_45px_rgba(163,230,53,0.35)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 py-4 font-black text-black transition hover:scale-[1.02] disabled:cursor-not-allowed disabled:opacity-50"
             >
               Əlaqə yarat
               <ArrowUpRight size={18} />
@@ -139,6 +185,15 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
                   Bu komanda əlaqə məlumatı əlavə etməyib.
                 </div>
               )}
+
+              <button
+                onClick={handleAgreementConfirmed}
+                disabled={creating}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 py-4 font-black text-black transition hover:scale-[1.02] disabled:opacity-60"
+              >
+                <CheckCircle size={20} />
+                {creating ? "Yaradılır..." : "Razılıq alındı, stadion seç"}
+              </button>
             </div>
           )}
         </div>
@@ -163,20 +218,14 @@ const TeamVsCard = ({ team, isMine }) => {
             style={{ backgroundColor: team.color || "#a3e635" }}
           >
             {team.logoUrl ? (
-              <img
-                src={team.logoUrl}
-                alt={team.name}
-                className="h-full w-full object-cover"
-              />
+              <img src={team.logoUrl} alt={team.name} className="h-full w-full object-cover" />
             ) : (
               team.name?.charAt(0).toUpperCase()
             )}
           </div>
 
           <p className="truncate text-sm font-black text-white">{team.name}</p>
-          <p className="mt-1 text-xs text-white/40">
-            {team.size}v{team.size}
-          </p>
+          <p className="mt-1 text-xs text-white/40">{team.size}v{team.size}</p>
         </>
       ) : (
         <>
@@ -211,7 +260,10 @@ const ContactLink = ({ href, icon, title, text }) => {
 
 const Teams = () => {
   const [user] = useAuthState(auth);
+  const navigate = useNavigate();
+
   const [teams, setTeams] = useState([]);
+  const [matches, setMatches] = useState([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [challengeTeam, setChallengeTeam] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -273,6 +325,55 @@ const Teams = () => {
     );
   });
 
+  const fetchMatches = async () => {
+    if (!myTeam?.id) return;
+
+    try {
+      const q = query(
+        collection(db, "matches"),
+        where("teamIds", "array-contains", myTeam.id)
+      );
+
+      const snapshot = await getDocs(q);
+
+      const data = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      }));
+
+      setMatches(data);
+    } catch (error) {
+      console.error("Oyunlar yüklənmədi:", error);
+    }
+  };
+
+  useEffect(() => {
+    fetchMatches();
+  }, [myTeam?.id]);
+
+  const handleCreateTeamClick = () => {
+    if (!user) {
+      navigate("/login");
+      return;
+    }
+
+    setIsModalOpen(true);
+  };
+
+  const handleChallengeClick = (team) => {
+    if (!user) {
+      navigate("/login");
+      return;
+    }
+
+    setChallengeTeam(team);
+  };
+
+  const handleMatchCreated = (matchId) => {
+    setChallengeTeam(null);
+    navigate(`/stadiums?matchId=${matchId}`);
+  };
+
   return (
     <main className="min-h-screen overflow-hidden bg-black text-white">
       <section className="relative px-6 pb-14 pt-28">
@@ -295,7 +396,7 @@ const Teams = () => {
               </h1>
 
               <p className="mt-6 max-w-2xl text-lg leading-8 text-white/60">
-                Komandaları kəşf et, rəqib seç və bir kliklə əlaqə qur.
+                Komandaları kəşf et, rəqib seç və razılıqdan sonra stadion seç.
               </p>
             </div>
 
@@ -307,11 +408,11 @@ const Teams = () => {
                   label="Aktiv"
                   value={teams.filter((t) => t.status === "active").length}
                 />
-                <StatBox icon={<Swords size={22} />} label="Mənim" value={myTeam ? 1 : 0} />
+                <StatBox icon={<CalendarDays size={22} />} label="Oyun" value={matches.length} />
               </div>
 
               <button
-                onClick={() => setIsModalOpen(true)}
+                onClick={handleCreateTeamClick}
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 py-4 font-black text-black transition hover:scale-[1.02] hover:shadow-[0_0_45px_rgba(163,230,53,0.35)]"
               >
                 <Plus size={20} />
@@ -321,6 +422,35 @@ const Teams = () => {
           </div>
         </div>
       </section>
+
+      {myTeam && (
+        <section className="relative px-6 pb-12">
+          <div className="mx-auto max-w-7xl">
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <div>
+                <h2 className="text-3xl font-black tracking-[-0.05em]">
+                  Gələcək oyunlar
+                </h2>
+                <p className="mt-2 text-white/45">
+                  Razılaşdırılmış və planlaşdırılmış oyunların burada görünəcək.
+                </p>
+              </div>
+            </div>
+
+            {matches.length === 0 ? (
+              <div className="rounded-[32px] border border-white/10 bg-white/[0.04] p-8 text-center text-white/45">
+                Hələ gələcək oyun yoxdur. Rəqib seç və oyun razılığı yarat.
+              </div>
+            ) : (
+              <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {matches.map((match) => (
+                  <MatchCard key={match.id} match={match} myTeam={myTeam} />
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="relative px-6 pb-28">
         <div className="mx-auto max-w-7xl">
@@ -347,7 +477,7 @@ const Teams = () => {
                 İlk komandanı sən yarat və rəqibləri dəvət et.
               </p>
               <button
-                onClick={() => setIsModalOpen(true)}
+                onClick={handleCreateTeamClick}
                 className="mt-8 rounded-2xl bg-lime-400 px-7 py-4 font-black text-black"
               >
                 Komanda yarat
@@ -386,11 +516,7 @@ const Teams = () => {
                           style={{ backgroundColor: team.color || "#a3e635" }}
                         >
                           {team.logoUrl ? (
-                            <img
-                              src={team.logoUrl}
-                              alt={team.name}
-                              className="h-full w-full object-cover"
-                            />
+                            <img src={team.logoUrl} alt={team.name} className="h-full w-full object-cover" />
                           ) : (
                             team.name?.charAt(0).toUpperCase()
                           )}
@@ -445,7 +571,7 @@ const Teams = () => {
 
                       {!isMyTeam && (
                         <button
-                          onClick={() => setChallengeTeam(team)}
+                          onClick={() => handleChallengeClick(team)}
                           className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-4 font-black text-black transition hover:bg-lime-400"
                         >
                           Oyun təyin et
@@ -476,7 +602,9 @@ const Teams = () => {
         <ChallengeModal
           myTeam={myTeam}
           opponent={challengeTeam}
+          user={user}
           onClose={() => setChallengeTeam(null)}
+          onMatchCreated={handleMatchCreated}
         />
       )}
 
@@ -494,8 +622,46 @@ const Teams = () => {
           }
         `}
       </style>
+
       <Footer />
     </main>
+  );
+};
+
+const MatchCard = ({ match, myTeam }) => {
+  const opponentName =
+    match.myTeamId === myTeam.id ? match.opponentTeamName : match.myTeamName;
+
+  return (
+    <div className="rounded-[28px] border border-white/10 bg-white/[0.04] p-6 backdrop-blur-2xl">
+      <div className="mb-5 flex items-center justify-between">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lime-400 text-black">
+          <Swords size={22} />
+        </div>
+
+        <span className="rounded-full border border-lime-400/20 bg-lime-400/10 px-3 py-1 text-xs font-black text-lime-400">
+          {match.status === "scheduled" ? "Planlaşdırılıb" : "Stadion gözləyir"}
+        </span>
+      </div>
+
+      <h3 className="text-xl font-black tracking-[-0.04em]">
+        {myTeam.name} vs {opponentName}
+      </h3>
+
+      <div className="mt-5 space-y-3 text-sm text-white/50">
+        <p className="flex items-center gap-2">
+          <MapPin size={16} className="text-lime-400" />
+          {match.stadiumName || "Stadion seçilməyib"}
+        </p>
+
+        <p className="flex items-center gap-2">
+          <CalendarDays size={16} className="text-lime-400" />
+          {match.date
+            ? `${match.date} • ${match.startHour}:00 - ${match.endHour}:00`
+            : "Tarix və saat seçilməyib"}
+        </p>
+      </div>
+    </div>
   );
 };
 
