@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Search, CalendarCheck, Users } from "lucide-react";
 import SportCategorySection from "../components/SportCategorySection";
 import Footer from "../components/Footer";
+import HowItWorks from "../components/HowItWorks";
+import Testimonials from "../components/Testimonials";
 
 const slides = [
   {
@@ -138,6 +140,8 @@ function Home() {
         </div>
       </section>
       <SportCategorySection />
+      <HowItWorks />
+      <Testimonials />
       <Footer />
 
       <style>

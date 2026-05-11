@@ -10,6 +10,9 @@ import AddStadium from "./pages/admin/AddStadium";
 import StadiumList from "./pages/admin/StadiumList";
 import StadiumsPage from "./pages/StadiumsPage";
 import StadiumDetail from "./pages/StadiumDetail";
+import Profile from "./pages/Profile";
+import RequireAuth from "./components/RequireAuth";
+import Contact from "./pages/Contact";
 
 function AppContent() {
   const location = useLocation();
@@ -26,12 +29,23 @@ function AppContent() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/teams" element={<Teams />} />
+        {/* <Route path="/tea" element={<RequireAuth />} /> */}
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/contact" element={<Contact />} />
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="/admin/add-stadium" element={<AddStadium />} />
         <Route path="/admin/stadiums" element={<StadiumList />} />
-        <Route path="/stadiums" element={<StadiumsPage />} />
-        <Route path="/stadiums/:type" element={<StadiumsPage />} />
+        <Route path="/stadiums" element={<StadiumsPage />} /> 
         <Route path="/stadium/:id" element={<StadiumDetail />} />
+
+        <Route
+          path="/stadiums/:type"
+          element={
+            <RequireAuth>
+              <StadiumsPage  />
+            </RequireAuth>
+          }
+        />
       </Routes>
     </>
   );

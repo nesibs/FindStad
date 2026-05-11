@@ -14,21 +14,39 @@ import {
   Plus,
   X,
 } from "lucide-react";
+import Footer from "../components/Footer";
+
+const normalizeAzPhone = (value = "") => {
+  const digits = String(value).replace(/\D/g, "");
+
+  if (!digits) return "";
+
+  if (digits.startsWith("994")) return digits;
+  if (digits.startsWith("0")) return `994${digits.slice(1)}`;
+
+  return `994${digits}`;
+};
+
+const getInstagramUsername = (value = "") => {
+  return String(value).replace("@", "").trim();
+};
 
 const ChallengeModal = ({ myTeam, opponent, onClose }) => {
   const [showContact, setShowContact] = useState(false);
 
-  const whatsappLink = opponent?.contact?.whatsapp
-    ? `https://wa.me/994${opponent.contact.whatsapp.replace(/\s/g, "")}`
+  const whatsappNumber = normalizeAzPhone(opponent?.contact?.whatsapp);
+  const phoneNumber = normalizeAzPhone(opponent?.contact?.phone);
+  const instagramUsername = getInstagramUsername(opponent?.contact?.instagram);
+
+  const whatsappLink = whatsappNumber
+    ? `https://wa.me/${whatsappNumber}`
     : null;
 
-  const instagramLink = opponent?.contact?.instagram
-    ? `https://instagram.com/${opponent.contact.instagram.replace("@", "")}`
+  const instagramLink = instagramUsername
+    ? `https://instagram.com/${instagramUsername}`
     : null;
 
-  const phoneLink = opponent?.contact?.phone
-    ? `tel:+994${opponent.contact.phone.replace(/\s/g, "")}`
-    : null;
+  const phoneLink = phoneNumber ? `tel:+${phoneNumber}` : null;
 
   return (
     <div
@@ -39,7 +57,7 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-lg overflow-hidden rounded-[32px] border border-white/10 bg-zinc-950 p-6 shadow-[0_30px_120px_rgba(0,0,0,0.65)]"
       >
-        <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime-400/20 blur-[90px]"></div>
+        <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-lime-400/20 blur-[90px]" />
 
         <div className="relative z-10">
           <div className="mb-8 flex items-center justify-between">
@@ -68,16 +86,20 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
             <TeamVsCard team={opponent} />
           </div>
 
+          {!myTeam && (
+            <div className="mb-4 rounded-2xl border border-red-400/20 bg-red-400/10 p-4 text-center text-sm text-red-300">
+              Oyun təyin etmək üçün əvvəlcə öz komandanı yaratmalısan.
+            </div>
+          )}
+
           {!showContact ? (
             <button
               onClick={() => setShowContact(true)}
-              className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 py-4 font-black text-black transition hover:scale-[1.02] hover:shadow-[0_0_45px_rgba(163,230,53,0.35)]"
+              disabled={!myTeam}
+              className="group flex w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 py-4 font-black text-black transition hover:scale-[1.02] hover:shadow-[0_0_45px_rgba(163,230,53,0.35)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               Əlaqə yarat
-              <ArrowUpRight
-                size={18}
-                className="transition group-hover:translate-x-1 group-hover:-translate-y-1"
-              />
+              <ArrowUpRight size={18} />
             </button>
           ) : (
             <div className="space-y-3">
@@ -90,8 +112,7 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
                   href={whatsappLink}
                   icon={<MessageCircle size={22} />}
                   title="WhatsApp"
-                  text={`+994 ${opponent?.contact?.whatsapp}`}
-                  color="green"
+                  text={`+${whatsappNumber}`}
                 />
               )}
 
@@ -100,8 +121,7 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
                   href={instagramLink}
                   icon={<AtSign size={22} />}
                   title="Instagram"
-                  text={`@${opponent?.contact?.instagram}`}
-                  color="pink"
+                  text={`@${instagramUsername}`}
                 />
               )}
 
@@ -110,8 +130,7 @@ const ChallengeModal = ({ myTeam, opponent, onClose }) => {
                   href={phoneLink}
                   icon={<Phone size={22} />}
                   title="Telefon"
-                  text={`+994 ${opponent?.contact?.phone}`}
-                  color="lime"
+                  text={`+${phoneNumber}`}
                 />
               )}
 
@@ -140,11 +159,20 @@ const TeamVsCard = ({ team, isMine }) => {
       {team ? (
         <>
           <div
-            className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl text-2xl font-black text-black shadow-xl"
+            className="mx-auto mb-3 flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl text-2xl font-black text-black shadow-xl"
             style={{ backgroundColor: team.color || "#a3e635" }}
           >
-            {team.name?.charAt(0).toUpperCase()}
+            {team.logoUrl ? (
+              <img
+                src={team.logoUrl}
+                alt={team.name}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              team.name?.charAt(0).toUpperCase()
+            )}
           </div>
+
           <p className="truncate text-sm font-black text-white">{team.name}</p>
           <p className="mt-1 text-xs text-white/40">
             {team.size}v{team.size}
@@ -193,14 +221,41 @@ const Teams = () => {
 
     try {
       const snapshot = await getDocs(collection(db, "teams"));
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
+
+      const data = snapshot.docs.map((docSnap) => {
+        const team = docSnap.data();
+
+        return {
+          id: docSnap.id,
+          name: team.name || "Adsız komanda",
+          captain: team.captain || "Qeyd edilməyib",
+          color: team.color || "#a3e635",
+          size: Number(team.size) || 0,
+          logoUrl: team.logoUrl || null,
+          contact: {
+            phone: team.contact?.phone || "",
+            whatsapp: team.contact?.whatsapp || "",
+            instagram: team.contact?.instagram || "",
+          },
+          members: team.members || [],
+          membersUids: team.membersUids || [],
+          stats: {
+            gamesPlayed: team.stats?.gamesPlayed || 0,
+            wins: team.stats?.wins || 0,
+            losses: team.stats?.losses || 0,
+            goalsScored: team.stats?.goalsScored || 0,
+          },
+          status: team.status || "active",
+          homeStadiumId: team.homeStadiumId || null,
+          createdBy: team.createdBy || null,
+          createdAt: team.createdAt || null,
+          updatedAt: team.updatedAt || null,
+        };
+      });
 
       setTeams(data);
     } catch (err) {
-      console.error("Xəta:", err.message);
+      console.error("Komandalar yüklənmədi:", err.message);
     } finally {
       setLoading(false);
     }
@@ -210,13 +265,19 @@ const Teams = () => {
     fetchTeams();
   }, []);
 
-  const myTeam = teams.find((team) => team.createdBy === user?.uid);
+  const myTeam = teams.find((team) => {
+    return (
+      team.createdBy === user?.uid ||
+      team.membersUids?.includes(user?.uid) ||
+      team.members?.some((member) => member.uid === user?.uid)
+    );
+  });
 
   return (
     <main className="min-h-screen overflow-hidden bg-black text-white">
       <section className="relative px-6 pb-14 pt-28">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(163,230,53,0.18),transparent_35%),radial-gradient(circle_at_top_right,rgba(255,255,255,0.08),transparent_30%)]"></div>
-        <div className="absolute left-1/2 top-0 h-[520px] w-[520px] -translate-x-1/2 rounded-full bg-lime-400/10 blur-[140px]"></div>
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(163,230,53,0.18),transparent_35%),radial-gradient(circle_at_top_right,rgba(255,255,255,0.08),transparent_30%)]" />
+        <div className="absolute left-1/2 top-0 h-[520px] w-[520px] -translate-x-1/2 rounded-full bg-lime-400/10 blur-[140px]" />
 
         <div className="relative z-10 mx-auto max-w-7xl">
           <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
@@ -246,11 +307,7 @@ const Teams = () => {
                   label="Aktiv"
                   value={teams.filter((t) => t.status === "active").length}
                 />
-                <StatBox
-                  icon={<Swords size={22} />}
-                  label="Mənim"
-                  value={myTeam ? 1 : 0}
-                />
+                <StatBox icon={<Swords size={22} />} label="Mənim" value={myTeam ? 1 : 0} />
               </div>
 
               <button
@@ -301,7 +358,10 @@ const Teams = () => {
           {!loading && teams.length > 0 && (
             <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
               {teams.map((team, index) => {
-                const isMyTeam = team.createdBy === user?.uid;
+                const isMyTeam =
+                  team.createdBy === user?.uid ||
+                  team.membersUids?.includes(user?.uid) ||
+                  team.members?.some((member) => member.uid === user?.uid);
 
                 return (
                   <article
@@ -317,15 +377,23 @@ const Teams = () => {
                       opacity: 0,
                     }}
                   >
-                    <div className="absolute -right-20 -top-20 h-52 w-52 rounded-full bg-lime-400/10 blur-[85px] transition group-hover:bg-lime-400/20"></div>
+                    <div className="absolute -right-20 -top-20 h-52 w-52 rounded-full bg-lime-400/10 blur-[85px] transition group-hover:bg-lime-400/20" />
 
                     <div className="relative p-6">
                       <div className="mb-6 flex items-start justify-between">
                         <div
-                          className="flex h-16 w-16 items-center justify-center rounded-3xl text-2xl font-black text-black shadow-xl"
+                          className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-3xl text-2xl font-black text-black shadow-xl"
                           style={{ backgroundColor: team.color || "#a3e635" }}
                         >
-                          {team.name?.charAt(0).toUpperCase()}
+                          {team.logoUrl ? (
+                            <img
+                              src={team.logoUrl}
+                              alt={team.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            team.name?.charAt(0).toUpperCase()
+                          )}
                         </div>
 
                         <span
@@ -369,6 +437,12 @@ const Teams = () => {
                         </span>
                       </div>
 
+                      <div className="mt-4 flex gap-2 text-white/40">
+                        {team.contact?.whatsapp && <MessageCircle size={17} />}
+                        {team.contact?.instagram && <AtSign size={17} />}
+                        {team.contact?.phone && <Phone size={17} />}
+                      </div>
+
                       {!isMyTeam && (
                         <button
                           onClick={() => setChallengeTeam(team)}
@@ -380,7 +454,7 @@ const Teams = () => {
                       )}
                     </div>
 
-                    <div className="absolute bottom-0 left-0 h-[4px] w-0 bg-lime-400 transition-all duration-500 group-hover:w-full"></div>
+                    <div className="absolute bottom-0 left-0 h-[4px] w-0 bg-lime-400 transition-all duration-500 group-hover:w-full" />
                   </article>
                 );
               })}
@@ -420,6 +494,7 @@ const Teams = () => {
           }
         `}
       </style>
+      <Footer />
     </main>
   );
 };
